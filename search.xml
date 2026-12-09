@@ -1,6 +1,1012 @@
 <?xml version="1.0" encoding="utf-8"?>
 <search>
   <entry>
+    <title>人工智能-QWen3-0.6B-Q4_K_M_GGUF编解码器拆解</title>
+    <url>//posts/b1/d/r39dku8t2k8w.html</url>
+    <content><![CDATA[<h2 id="基本信息">基本信息</h2>
+<p>我们使用的是：</p>
+<figure class="highlight plaintext"><table><tr><td class="code"><pre><span class="line">qwen3-0.6b-q4_k_m.gguf</span><br></pre></td></tr></table></figure>
+<p>这里每一部分都有含义。</p>
+<table>
+<thead>
+<tr>
+<th>名称</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Qwen3</td>
+<td>模型架构和模型系列</td>
+</tr>
+<tr>
+<td>0.6B</td>
+<td>约 6 亿参数</td>
+</tr>
+<tr>
+<td>Q4_K_M</td>
+<td>一种 4-bit 为主的混合量化方案</td>
+</tr>
+<tr>
+<td>GGUF</td>
+<td>模型文件格式</td>
+</tr>
+</tbody>
+</table>
+<p>我们以 Qwen3-0.6B 的标准架构为例：</p>
+<table>
+<thead>
+<tr>
+<th>参数</th>
+<th>数值</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Transformer 层数</td>
+<td>28</td>
+</tr>
+<tr>
+<td>Embedding Size</td>
+<td>1024</td>
+</tr>
+<tr>
+<td>Attention Query Heads</td>
+<td>16</td>
+</tr>
+<tr>
+<td>Attention KV Heads</td>
+<td>8</td>
+</tr>
+<tr>
+<td>Head Dimension</td>
+<td>128</td>
+</tr>
+<tr>
+<td>FFN Intermediate Size</td>
+<td>3072</td>
+</tr>
+<tr>
+<td>Vocabulary Size</td>
+<td>151936</td>
+</tr>
+</tbody>
+</table>
+<p>其中：</p>
+<p>1024=16 x 128</p>
+<p>也就是说，每层 Attention 会把 1024 维隐藏向量划分为 16 个 Query
+Head，每个 Head 128 维。</p>
+<p>KV Head 数量是 8，因此使用 GQA（Grouped Query Attention）。</p>
+<h2 id="流程说明">流程说明</h2>
+<p>整体流程：</p>
+<figure>
+<img src="/posts/b1/d/image-20261209164524965.png" alt="image-20261209164524965">
+<figcaption aria-hidden="true">image-20261209164524965</figcaption>
+</figure>
+<h2 id="细节介绍">细节介绍</h2>
+<h3 id="tokenization-文本token化">Tokenization —— 文本Token化</h3>
+<p>输入：你好，世界</p>
+<p>输出：[108386, 3837, 99489]</p>
+<figure>
+<img src="/posts/b1/d/image-20261209165100459.png" alt="image-20261209165100459">
+<figcaption aria-hidden="true">image-20261209165100459</figcaption>
+</figure>
+<h3 id="embedding-token向量化">Embedding —— Token向量化</h3>
+<figure>
+<img src="/posts/b1/d/image-20261209165128183.png" alt="image-20261209165128183">
+<figcaption aria-hidden="true">image-20261209165128183</figcaption>
+</figure>
+<figure>
+<img src="/posts/b1/d/image-20261209165157452.png" alt="image-20261209165157452">
+<figcaption aria-hidden="true">image-20261209165157452</figcaption>
+</figure>
+<figure>
+<img src="/posts/b1/d/image-20261209165217486.png" alt="image-20261209165217486">
+<figcaption aria-hidden="true">image-20261209165217486</figcaption>
+</figure>
+<p>H0</p>
+<p>Qwen3 使用 RoPE（Rotary Position Embedding，旋转位置编码）。</p>
+<p>RoPE 不是简单地给 Embedding 加一个位置向量，而是对 Attention 中的
+Query 和 Key 进行位置相关的旋转变换。</p>
+<h3 id="transformer-理解上下文">Transformer —— 理解上下文</h3>
+<p>单个Transformer流程：</p>
+<figure>
+<img src="/posts/b1/d/image-20261209164604037.png" alt="image-20261209164604037">
+<figcaption aria-hidden="true">image-20261209164604037</figcaption>
+</figure>
+<p>Qwen3 将这样的结构重复 28 次。</p>
+<h4 id="rmsnorm归一化">RMSNorm：归一化</h4>
+<p>RMSNorm（Root Mean Square Layer
+Normalization，均方根层归一化）是逐行（即逐 Token）独立计算的。</p>
+<p>输入：3*1024</p>
+<p>输出：3*1024</p>
+<figure>
+<img src="/posts/b1/d/image-20261209170321471.png" alt="image-20261209170321471">
+<figcaption aria-hidden="true">image-20261209170321471</figcaption>
+</figure>
+<h4 id="self-attention理解上下文">Self-Attention：理解上下文</h4>
+<p>Self-Attention 通过 Query、Key、Value 三种向量完成这个过程。</p>
+<p><strong>第一步：计算QKV</strong></p>
+<figure>
+<img src="/posts/b1/d/image-20261209170905643.png" alt="image-20261209170905643">
+<figcaption aria-hidden="true">image-20261209170905643</figcaption>
+</figure>
+<figure>
+<img src="/posts/b1/d/image-20261209170948139.png" alt="image-20261209170948139">
+<figcaption aria-hidden="true">image-20261209170948139</figcaption>
+</figure>
+<p><strong>第二步：GQA（分组查询注意力）</strong></p>
+<p>Qwen3 使用 GQA。</p>
+<p>它有：</p>
+<ul>
+<li>16 个 Query Heads；</li>
+<li>8 个 Key Heads；</li>
+<li>8 个 Value Heads。</li>
+</ul>
+<p>意味着每两个 Query Head 共享一个 KV Head。</p>
+<figure>
+<img src="/posts/b1/d/image-20261209171236815.png" alt="image-20261209171236815">
+<figcaption aria-hidden="true">image-20261209171236815</figcaption>
+</figure>
+<p><strong>第三步：QK Norm</strong></p>
+<p>维度不变</p>
+<p>Query 和 Key 各自进行 RMSNorm。</p>
+<figure>
+<img src="/posts/b1/d/image-20261209171631068.png" alt="image-20261209171631068">
+<figcaption aria-hidden="true">image-20261209171631068</figcaption>
+</figure>
+<p>这是每个 Attention Head 上的归一化，不是简单地对整个 2048
+维矩阵做一次归一化。</p>
+<p>它有助于稳定 Attention 的数值尺度。</p>
+<p><strong>第四步：RoPE 位置编码</strong></p>
+<p>维度不变</p>
+<p>接下来，对 Q 和 K 应用旋转位置编码。</p>
+<p>简单理解：</p>
+<ul>
+<li>第 0 个 Token 使用位置 0；</li>
+<li>第 1 个 Token 使用位置 1；</li>
+<li>第 2 个 Token 使用位置 2。</li>
+</ul>
+<p>RoPE 通过旋转向量，使 Attention 能够感知 Token 的相对位置。</p>
+<p>θ值需要先计算基础频率，然后与位置值m∈{0,1,2}相乘得到。</p>
+<figure>
+<img src="/posts/b1/d/image-20261209172758255.png" alt="image-20261209172758255">
+<figcaption aria-hidden="true">image-20261209172758255</figcaption>
+</figure>
+<figure>
+<img src="/posts/b1/d/image-20261209173115095.png" alt="image-20261209173115095">
+<figcaption aria-hidden="true">image-20261209173115095</figcaption>
+</figure>
+<figure>
+<img src="/posts/b1/d/image-20261209171655522.png" alt="image-20261209171655522">
+<figcaption aria-hidden="true">image-20261209171655522</figcaption>
+</figure>
+<p><strong>第五步：计算 Attention</strong></p>
+<p>输入(rope)：<code>Q:3*16*128 K:3*8*128 V:3*8*128</code></p>
+<p>输出：<code>AttentionHead:3*16*128</code></p>
+<p>现在有了 Q、K、V。</p>
+<p>接下来计算每个 Query 与 Key 的相关程度。</p>
+<figure>
+<img src="/posts/b1/d/image-20261209173800744.png" alt="image-20261209173800744">
+<figcaption aria-hidden="true">image-20261209173800744</figcaption>
+</figure>
+<p>具体计算见</p>
+<figure>
+<img src="/posts/b1/d/image-20261209174459318.png" alt="image-20261209174459318">
+<figcaption aria-hidden="true">image-20261209174459318</figcaption>
+</figure>
+<p><strong>第六步：Attention 输出投影</strong></p>
+<p>输入：<code>AttentionHead:3*16*128</code></p>
+<p>输出：<code>AttentionOutput:3*1024</code></p>
+<figure>
+<img src="/posts/b1/d/image-20261209174311875.png" alt="image-20261209174311875">
+<figcaption aria-hidden="true">image-20261209174311875</figcaption>
+</figure>
+<p><strong>第七步：残差连接</strong></p>
+<figure>
+<img src="/posts/b1/d/image-20261209175206077.png" alt="image-20261209175206077">
+<figcaption aria-hidden="true">image-20261209175206077</figcaption>
+</figure>
+<h4 id="ffn-mlp进一步加工信息">FFN / MLP：进一步加工信息</h4>
+<p>Attention 解决的是 Token 之间的信息交互。</p>
+<p>MLP 则负责对每个 Token 的特征进行非线性变换。</p>
+<p>Qwen3 使用带门控的 SwiGLU 结构。</p>
+<p>它主要包含三个矩阵：</p>
+<ul>
+<li>Gate Projection</li>
+<li>Up Projection</li>
+<li>Down Projection</li>
+</ul>
+<p><strong>第一步：Gate 和 Up</strong></p>
+<figure>
+<img src="/posts/b1/d/image-20261209175358202.png" alt="image-20261209175358202">
+<figcaption aria-hidden="true">image-20261209175358202</figcaption>
+</figure>
+<p><strong>第二步：SiLU 激活</strong></p>
+<figure>
+<img src="/posts/b1/d/image-20261209175437961.png" alt="image-20261209175437961">
+<figcaption aria-hidden="true">image-20261209175437961</figcaption>
+</figure>
+<p><strong>第三步：Down Projection</strong></p>
+<figure>
+<img src="/posts/b1/d/image-20261209175459700.png" alt="image-20261209175459700">
+<figcaption aria-hidden="true">image-20261209175459700</figcaption>
+</figure>
+<p><strong>第四步：残差连接</strong></p>
+<figure>
+<img src="/posts/b1/d/image-20261209175547331.png" alt="image-20261209175547331">
+<figcaption aria-hidden="true">image-20261209175547331</figcaption>
+</figure>
+<h3 id="lm-head-从隐藏向量变成词表分数">LM Head ——
+从隐藏向量变成词表分数</h3>
+<figure>
+<img src="/posts/b1/d/image-20261209175918709.png" alt="image-20261209175918709">
+<figcaption aria-hidden="true">image-20261209175918709</figcaption>
+</figure>
+<figure>
+<img src="/posts/b1/d/image-20261209180020096.png" alt="image-20261209180020096">
+<figcaption aria-hidden="true">image-20261209180020096</figcaption>
+</figure>
+<p>对于推理来说，只需要取H_final矩阵的最后一行h_last，就可以用于预测下一个词</p>
+<figure>
+<img src="/posts/b1/d/image-20261209180911776.png" alt="image-20261209180911776">
+<figcaption aria-hidden="true">image-20261209180911776</figcaption>
+</figure>
+<p>再通过Softmax把分数转换为概率</p>
+<figure>
+<img src="/posts/b1/d/image-20261209180957525.png" alt="image-20261209180957525">
+<figcaption aria-hidden="true">image-20261209180957525</figcaption>
+</figure>
+<h3 id="sampling-选择一个输出-token">Sampling —— 选择一个输出 Token</h3>
+<p>模型已经计算出了整个词表的概率分布。</p>
+<p>接下来需要确定：到底选择哪个 Token？</p>
+<p><strong>Greedy Search</strong></p>
+<p>直接选择概率最大的 Token</p>
+<p><strong>Temperature</strong></p>
+<figure>
+<img src="/posts/b1/d/image-20261209181153485.png" alt="image-20261209181153485">
+<figcaption aria-hidden="true">image-20261209181153485</figcaption>
+</figure>
+<p>其中 (T) 是温度参数。</p>
+<ul>
+<li>(T) 较低：更倾向于选择高概率 Token。</li>
+<li>(T) 较高：概率分布更加平缓，随机性更高。</li>
+</ul>
+<p><strong>Top-K / Top-P</strong></p>
+<p>另外还可以使用：</p>
+<ul>
+<li>Top-K：只保留概率最高的 K 个候选 Token。</li>
+<li>Top-P：保留累计概率达到指定阈值的候选 Token</li>
+</ul>
+]]></content>
+      <categories>
+        <category>人工智能</category>
+      </categories>
+  </entry>
+  <entry>
+    <title>嵌入式-Orangepi3-LTS-OTA升级方案</title>
+    <url>//posts/4a/9/r2x3mb2m12bk.html</url>
+    <content><![CDATA[<h1 id="整体设计">1. 整体设计</h1>
+<h2 id="目标与边界">1.1 目标与边界</h2>
+<p>OTA 通过完整包更新以下启动镜像：</p>
+<ul>
+<li>FIT：ATF BL31、U-Boot Proper、U-Boot 自用 DTB；</li>
+<li>BOOT：Linux <code>Image</code>、普通 <code>uInitrd</code>、Linux
+DTB、overlay、<code>boot.scr</code> 及配套配置；</li>
+<li>SPL 和独立 recovery 仅在满足专门条件时单独升级。</li>
+</ul>
+<p>核心原则：</p>
+<ol type="1">
+<li>FIT 和 BOOT 按槽位组成一套完整
+generation，只写非活动槽，不能交叉组合或只回退其中一部分。</li>
+<li>完整包经过签名验证、逐镜像哈希校验和写后校验；新槽必须完整复位并通过健康检查后才能确认。</li>
+<li>新槽启动失败自动回退；成功后保留上一槽，支持手动回退，但不支持任意历史版本回退。</li>
+<li>下载、写盘或状态提交期间掉电，不破坏最后确认的正常系统。</li>
+<li>rootfs 不参与 A/B，OTA 不写 rootfs；recovery 完全在 RAM
+中运行，不依赖正常 rootfs，也不将其挂载为可写。</li>
+<li>OTA 包签名不能替代完整 Secure
+Boot；如需抵御拆卡离线篡改，还需建立启动时验签链。</li>
+</ol>
+<p>当前 H6 BROM 从 microSD 的 8 KiB 固定位置加载 SPL。未通过硬件实验确认
+BROM 冗余启动能力，或未提供 SPI、eMMC 启动分区、FEL/USB
+等外部恢复路径前：</p>
+<ul>
+<li>工厂部署具备槽位选择能力的固定 SPL，常规 OTA 不更新它；</li>
+<li>recovery 必须拒绝 <code>spl_boot0</code> 写入目标；</li>
+<li>不能承诺固定 SPL 写坏后仍可软件自救。</li>
+</ul>
+<p>唯一 recovery 同样不能在常规 OTA 中原地覆盖。recovery
+自更新应采用独立事务和候选副本，验证成功后才能废弃旧副本；没有冗余时需保留外部救援手段。</p>
+<h2 id="架构">1.2 架构</h2>
+<figure class="highlight text"><table><tr><td class="code"><pre><span class="line">                         ┌────────────────────────┐</span><br><span class="line">                         │ 指定 HTTPS OTA 服务器 │</span><br><span class="line">                         └───────────┬────────────┘</span><br><span class="line">                                     │ 完整包</span><br><span class="line">正常系统 OTA 客户端                   ▼</span><br><span class="line">  │ 发起升级                    recovery uInitrd</span><br><span class="line">  │                              │ 下载、验签、校验</span><br><span class="line">  │                              │ 写非活动 FIT + BOOT</span><br><span class="line">  │                              ▼</span><br><span class="line">  │                       双备份 OTADATA 状态提交</span><br><span class="line">  │                              │</span><br><span class="line">  │                              ▼</span><br><span class="line">  │                       完整复位并试启动新槽</span><br><span class="line">  │                              │</span><br><span class="line">  └──── 健康检查、mark-good ──────┤</span><br><span class="line">                                 ▼</span><br><span class="line">                        确认新槽 / 失败回退旧槽</span><br></pre></td></tr></table></figure>
+<p>运行时启动链：</p>
+<figure class="highlight text"><table><tr><td class="code"><pre><span class="line">H6 BROM</span><br><span class="line">  → 固定 SPL 启动锚点</span><br><span class="line">      → RECOVERY_FIT + RECOVERY_BOOT（升级或救援）</span><br><span class="line">      → FIT_A + BOOT_A（正常槽 A）</span><br><span class="line">      → FIT_B + BOOT_B（正常槽 B）</span><br></pre></td></tr></table></figure>
+<figure class="highlight text"><table><tr><td class="code"><pre><span class="line">Slot A = FIT_A + BOOT_A + 对应 manifest</span><br><span class="line">Slot B = FIT_B + BOOT_B + 对应 manifest</span><br></pre></td></tr></table></figure>
+<h2 id="组件职责">1.3 组件职责</h2>
+<table>
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr>
+<th>组件</th>
+<th>职责</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>固定 SPL</td>
+<td>初始化 MMC/DRAM；读取并校验 OTADATA；选择 FIT 或
+recovery；管理测试及 recovery 启动次数；检查 FIT
+头、长度和基本完整性；测试启动时启用看门狗。不实现网络、HTTPS
+或包解析。</td>
+</tr>
+<tr>
+<td>U-Boot Proper</td>
+<td>重新读取最新 OTADATA；确保 BOOT 与当前 FIT 同槽；加载 recovery
+或正常 BOOT；通过固定 PARTUUID 定位 rootfs；传递槽位、状态和
+<code>update_id</code>；提供维护命令。不重复扣减 SPL
+已处理的启动次数。</td>
+</tr>
+<tr>
+<td>recovery</td>
+<td>由独立 <code>Image</code>、Linux DTB、<code>uInitrd</code>
+组成；提供存储和网络驱动、下载验签、写槽及写后校验、OTADATA
+工具、公钥、布局数据、日志和维护 shell。</td>
+</tr>
+<tr>
+<td>正常系统 OTA 客户端</td>
+<td>接收升级请求、保存请求并进入 recovery；执行健康检查和
+<code>mark-good</code>；提供状态、取消和回退接口。不直接写固件。客户端也可放在普通
+<code>uInitrd</code> 中，但健康检查必须先于
+<code>mark-good</code>。</td>
+</tr>
+<tr>
+<td>OTADATA</td>
+<td>以双备份原始记录保存槽位、升级事务和启动尝试状态。</td>
+</tr>
+<tr>
+<td>OTA_STAGING</td>
+<td>保存升级请求、下载临时文件、断点信息、进度和详细日志。</td>
+</tr>
+</tbody>
+</table>
+<p>完整 OTA 逻辑放在 recovery，而不是 U-Boot，以避免在 U-Boot
+中实现网络、证书和复杂包解析，并确保新 U-Boot
+损坏时仍有独立恢复路径。</p>
+<h2 id="启动选择">1.4 启动选择</h2>
+<ul>
+<li><code>IDLE</code>：SPL 选择 <code>confirmed_slot</code> 对应
+FIT。</li>
+<li><code>RECOVERY</code>：SPL 选择
+<code>RECOVERY_FIT</code>；启动次数耗尽则恢复 <code>IDLE</code>
+并选择最后确认槽。</li>
+<li><code>TESTING</code>：SPL 选择 <code>boot_slot</code> 对应
+FIT，并在启动前扣减
+<code>tries_remaining</code>；次数耗尽则回最后确认槽。</li>
+<li>OTADATA 两份均无效、结构版本不兼容或状态未知时，进入固定
+recovery，不随机选槽。</li>
+<li>U-Boot 重新读取 OTADATA，加载与当前 FIT 同槽的 BOOT；recovery FIT
+则加载 <code>RECOVERY_BOOT</code>。</li>
+</ul>
+<p>测试启动计数由 SPL
+统一修改。启动前先扣减可避免坏槽无限启动，掉电多扣一次只会减少一次尝试。SPL
+还需检查所选 FIT 的基本完整性，再加载 BL31、U-Boot Proper 和 U-Boot
+DTB。</p>
+<h2 id="存储布局">1.5 存储布局</h2>
+<p>当前布局只有单个 SPL/FIT，没有 OTA 槽位：</p>
+<figure class="highlight text"><table><tr><td class="code"><pre><span class="line">8 KiB    SPL</span><br><span class="line">40 KiB   FIT</span><br><span class="line">4 MiB    默认第一分区，ext4 rootfs</span><br></pre></td></tr></table></figure>
+<p>相关现有定义见
+<code>external/config/sources/families/include/sunxi64_common.inc:43</code>
+和 <code>u-boot/v2021.10-sunxi/u-boot-sunxi-with-spl.map:1</code>。</p>
+<p>推荐目标布局如下，最终容量须按镜像峰值和最大 OTA 包尺寸冻结：</p>
+<table>
+<colgroup>
+<col style="width: 17%">
+<col style="width: 23%">
+<col style="width: 23%">
+<col style="width: 17%">
+<col style="width: 17%">
+</colgroup>
+<thead>
+<tr>
+<th>区域</th>
+<th style="text-align: right;">建议偏移</th>
+<th style="text-align: right;">建议容量</th>
+<th>内容</th>
+<th>常规 OTA 写入</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>分区表及保留区</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">8 KiB 内</td>
+<td>MBR 等</td>
+<td>否</td>
+</tr>
+<tr>
+<td>SPL 启动锚点</td>
+<td style="text-align: right;">8 KiB</td>
+<td style="text-align: right;">32 KiB</td>
+<td>槽位选择 SPL</td>
+<td>仅专门流程</td>
+</tr>
+<tr>
+<td>RECOVERY_FIT</td>
+<td style="text-align: right;">40 KiB</td>
+<td style="text-align: right;">至 4 MiB，约 3.96 MiB</td>
+<td>固定救援 ATF、U-Boot、DTB</td>
+<td>仅专门流程</td>
+</tr>
+<tr>
+<td>FIT_A</td>
+<td style="text-align: right;">4 MiB</td>
+<td style="text-align: right;">4 MiB</td>
+<td>槽 A ATF、U-Boot、DTB</td>
+<td>是</td>
+</tr>
+<tr>
+<td>FIT_B</td>
+<td style="text-align: right;">8 MiB</td>
+<td style="text-align: right;">4 MiB</td>
+<td>槽 B ATF、U-Boot、DTB</td>
+<td>是</td>
+</tr>
+<tr>
+<td>OTADATA_A</td>
+<td style="text-align: right;">12 MiB</td>
+<td style="text-align: right;">1 MiB</td>
+<td>元数据副本 A</td>
+<td>状态提交时</td>
+</tr>
+<tr>
+<td>OTADATA_B</td>
+<td style="text-align: right;">13 MiB</td>
+<td style="text-align: right;">1 MiB</td>
+<td>元数据副本 B</td>
+<td>状态提交时</td>
+</tr>
+<tr>
+<td>RECOVERY_BOOT</td>
+<td style="text-align: right;">14 MiB</td>
+<td style="text-align: right;">128 MiB</td>
+<td>recovery 内核、DTB、uInitrd</td>
+<td>仅专门流程</td>
+</tr>
+<tr>
+<td>BOOT_A</td>
+<td style="text-align: right;">142 MiB</td>
+<td style="text-align: right;">128 MiB</td>
+<td>槽 A Linux 启动文件</td>
+<td>是</td>
+</tr>
+<tr>
+<td>BOOT_B</td>
+<td style="text-align: right;">270 MiB</td>
+<td style="text-align: right;">128 MiB</td>
+<td>槽 B Linux 启动文件</td>
+<td>是</td>
+</tr>
+<tr>
+<td>OTA_STAGING</td>
+<td style="text-align: right;">398 MiB</td>
+<td style="text-align: right;">512 MiB</td>
+<td>下载包、签名和进度日志</td>
+<td>是</td>
+</tr>
+<tr>
+<td>ROOTFS</td>
+<td style="text-align: right;">910 MiB</td>
+<td style="text-align: right;">剩余空间</td>
+<td>正常系统 rootfs</td>
+<td>否</td>
+</tr>
+</tbody>
+</table>
+<p>布局规则：</p>
+<ul>
+<li><code>RECOVERY_BOOT</code>、<code>BOOT_A/B</code>、<code>OTA_STAGING</code>
+建议使用 ext4；SPL、FIT 和 OTADATA 使用原始区域。</li>
+<li>正常系统只读访问 BOOT；recovery 只挂载目标 BOOT 和 STAGING。STAGING
+每次启动先执行日志恢复或一致性检查。</li>
+<li>BOOT 容量须覆盖全部镜像、overlay、配置和增长余量；STAGING
+至少容纳最大完整包、签名、断点和校验数据。</li>
+<li>当前默认 MBR 不能直接未经验证改为 GPT，以免 GPT 分区数组与 8 KiB SPL
+区域重叠。第一版可继续使用 MBR 主分区和扩展分区。</li>
+<li>ROOTFS 使用固定 PARTUUID，不依赖 <code>/dev/mmcblk0p1</code>
+等固定设备名。</li>
+<li>建议用唯一的机器可读布局文件（如
+<code>ota-layout.conf</code>）生成工厂烧录、SPL、U-Boot、recovery、打包和测试所需的地址及边界，禁止各组件分别维护偏移。</li>
+</ul>
+<h1 id="完整升级流程">2. 完整升级流程</h1>
+<p>以下以 <code>confirmed_slot=A</code>、目标槽为 B 为例；槽 B
+活动时流程对称。</p>
+<h2 id="发起升级并进入-recovery">2.1 发起升级并进入 recovery</h2>
+<ol type="1">
+<li>校验本地管理员权限或远程请求签名，确认没有其他升级事务。</li>
+<li>将 URL、请求 ID、<code>update_id</code> 和受控网络配置写入 STAGING
+请求文件。</li>
+<li>原子提交 <code>state=RECOVERY</code>，保持
+<code>confirmed_slot=A</code> 不变，设置有限的
+<code>recovery_tries</code>，flush 后重启。</li>
+<li>SPL 加载 <code>RECOVERY_FIT</code>，U-Boot 加载
+<code>RECOVERY_BOOT</code>，由 recovery <code>uInitrd</code> 启动 OTA
+程序，不传递正常 rootfs 的 <code>root=</code>。</li>
+</ol>
+<p>内核参数示意：</p>
+<figure class="highlight text"><table><tr><td class="code"><pre><span class="line">rdinit=/sbin/ota-init console=ttyS0,115200 ota_update_id=&lt;update_id&gt;</span><br></pre></td></tr></table></figure>
+<p>正常系统无法启动时，可通过串口、按键/GPIO 或故障路径进入
+recovery，使用固定服务器或 STAGING 中已有的完整包。recovery
+连续启动失败达到阈值后回最后确认槽，避免无限重启。</p>
+<h2 id="下载完整包">2.2 下载完整包</h2>
+<ol type="1">
+<li>读取请求并核对 <code>update_id</code>，初始化 DHCP
+或受控静态网络。</li>
+<li>仅访问配置的 HTTPS
+主机、端口和证书策略，重定向后仍须满足白名单。</li>
+<li>下载到 <code>update.ota.partial</code>，使用 Range
+断点续传，并记录已接收长度和服务器文件标识；服务器文件变化时重新下载。</li>
+<li>下载完成后检查整包 SHA-256，改名为正式临时文件并 flush。</li>
+</ol>
+<p>下载阶段不写 FIT、BOOT、SPL 或 recovery。HTTPS
+负责传输和服务器认证，manifest 签名负责包的来源与完整性认证。</p>
+<h2 id="验签和写前检查">2.3 验签和写前检查</h2>
+<p>按顺序完成以下检查，全部通过后才能写盘：</p>
+<ol type="1">
+<li>包格式、manifest 格式版本和签名；</li>
+<li>板型、硬件版本、最低启动锚点版本和安全版本策略；</li>
+<li><code>complete_generation</code> 及 FIT、BOOT 必需镜像清单；</li>
+<li>每个镜像的真实尺寸和 SHA-256；</li>
+<li>抽象目标是否合法，是否只指向非活动槽；</li>
+<li>分区容量、整数溢出、区域重叠和路径穿越。</li>
+</ol>
+<h2 id="写入非活动槽并校验">2.4 写入非活动槽并校验</h2>
+<figure class="highlight text"><table><tr><td class="code"><pre><span class="line">confirmed_slot=A → target_slot=B</span><br><span class="line">confirmed_slot=B → target_slot=A</span><br></pre></td></tr></table></figure>
+<ol type="1">
+<li>保持当前确认槽、唯一 recovery 和 rootfs 不可写，FIT 与 BOOT
+必须写同一目标槽。</li>
+<li>依次写入 <code>BOOT_target</code> 的
+<code>boot.scr</code>、DTB、overlay、<code>uInitrd</code>、<code>Image</code>，再将
+BL31、U-Boot Proper 和 U-Boot DTB 作为完整 FIT 写入
+<code>FIT_target</code>。</li>
+<li>同步文件、目录和块设备，通过 Direct I/O 或失效页缓存后的重新读取计算
+SHA-256，不能只检查 <code>write()</code> 返回值或读取页缓存。</li>
+<li>写入目标槽 manifest
+副本，将槽位标记为“内容完整、尚未启动确认”。</li>
+<li>下载和写盘进度记录到 STAGING；相同 <code>update_id</code>
+可校验后续写，不同事务先废弃旧进度。半成品槽不得成为启动候选。</li>
+</ol>
+<p>SPL 只有在硬件冗余能力得到验证后，才按专门规则最后写入候选副本。</p>
+<h2 id="提交测试启动并完整复位">2.5 提交测试启动并完整复位</h2>
+<p>所有写后校验通过后，一次性原子提交：</p>
+<figure class="highlight text"><table><tr><td class="code"><pre><span class="line">state            = TESTING</span><br><span class="line">confirmed_slot   = 原正常槽</span><br><span class="line">previous_slot    = 原正常槽</span><br><span class="line">boot_slot        = target_slot</span><br><span class="line">tries_remaining  = 产品设定值，例如 3</span><br><span class="line">update_id        = 本次升级 ID</span><br><span class="line">manifest_sha256  = 本次 manifest 哈希</span><br></pre></td></tr></table></figure>
+<p>提交成功后清除 recovery 请求并执行完整硬件复位，不能用
+<code>kexec</code> 代替，因为升级可能包含 SPL、ATF、U-Boot 和
+DTB。实际启动链为：</p>
+<figure class="highlight text"><table><tr><td class="code"><pre><span class="line">BROM → SPL → FIT_target → U-Boot Proper → BOOT_target → Linux → 同一 rootfs</span><br></pre></td></tr></table></figure>
+<p>U-Boot 附加受控内核参数，槽内脚本不得删除：</p>
+<figure class="highlight text"><table><tr><td class="code"><pre><span class="line">ota.slot=&lt;target_slot&gt; ota.state=testing ota.update_id=&lt;update_id&gt;</span><br></pre></td></tr></table></figure>
+<h2 id="健康检查和-mark-good">2.6 健康检查和 mark-good</h2>
+<p>至少检查：</p>
+<ul>
+<li>当前槽位、<code>update_id</code> 与 OTADATA 一致；</li>
+<li>内核、普通 <code>uInitrd</code>、必要驱动和存储初始化成功；</li>
+<li>rootfs、产品关键服务及必要网络能力正常。</li>
+</ul>
+<p>通过后执行
+<code>ota-client mark-good --update-id &lt;update_id&gt;</code>，原子提交：</p>
+<figure class="highlight text"><table><tr><td class="code"><pre><span class="line">state           = IDLE</span><br><span class="line">confirmed_slot  = 新槽</span><br><span class="line">previous_slot   = 原正常槽</span><br><span class="line">boot_slot       = 新槽</span><br><span class="line">tries_remaining = 0</span><br><span class="line">last_result     = SUCCESS</span><br></pre></td></tr></table></figure>
+<p>随后清理 STAGING 下载包和进度日志，但保留上一槽及其 manifest。</p>
+<h2 id="取消和手动回退">2.7 取消和手动回退</h2>
+<p><strong>取消尚未提交的升级：</strong>保持 <code>confirmed_slot</code>
+不变，将 <code>RECOVERY</code> 恢复为
+<code>IDLE</code>，废弃非活动槽半成品或保留可复用进度，清理请求并重启原系统。当前槽未被修改，无需恢复。</p>
+<p><strong>手动回退上一槽：</strong></p>
+<ol type="1">
+<li>在 <code>IDLE</code> 状态检查 <code>previous_slot</code>
+的完整性、槽内 manifest 和安全版本策略。</li>
+<li>保持当前确认槽为最后可信槽，将上一槽设为
+<code>boot_slot</code>，当前确认槽保存为新的回退候选。</li>
+<li>提交 <code>TESTING</code>、重置尝试次数并完整复位。</li>
+<li>回退系统重新通过健康检查和 <code>mark-good</code>
+后，才成为新的确认槽。</li>
+</ol>
+<p>正常系统不可用时，可从 recovery 查看槽位、generation、manifest
+和失败原因，再选择完整旧槽执行相同的测试启动流程，不能永久强制启动未验证槽。</p>
+<h1 id="ota-完整包结构">3. OTA 完整包结构</h1>
+<h2 id="容器和文件">3.1 容器和文件</h2>
+<p>第一版建议使用未压缩 tar
+容器，镜像保留自身格式，写入时不进行不透明解压：</p>
+<figure class="highlight text"><table><tr><td class="code"><pre><span class="line">update.ota</span><br><span class="line">├── manifest.json</span><br><span class="line">├── manifest.sig</span><br><span class="line">└── images/</span><br><span class="line">    ├── fit.bin</span><br><span class="line">    ├── boot.scr</span><br><span class="line">    ├── Image</span><br><span class="line">    ├── uInitrd</span><br><span class="line">    ├── sun50i-h6-orangepi-3-lts.dtb</span><br><span class="line">    ├── overlays/...</span><br><span class="line">    └── optional-spl.bin</span><br></pre></td></tr></table></figure>
+<p><code>manifest.sig</code> 覆盖 manifest 的规范字节内容；manifest
+覆盖每个镜像的长度、哈希和抽象目标。整包 SHA-256
+仅用于断点续传和传输完整性检查，不能替代签名。签名私钥离线保存，recovery
+只内置公钥；格式版本须固定允许的算法，禁止算法降级。</p>
+<h2 id="manifest-内容">3.2 manifest 内容</h2>
+<table>
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr>
+<th>字段</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>format_version</code></td>
+<td>包和解析规则版本。</td>
+</tr>
+<tr>
+<td><code>board</code>、<code>branch</code>、<code>hardware_revision</code></td>
+<td>目标板型、分支和硬件兼容性。</td>
+</tr>
+<tr>
+<td><code>generation</code>、<code>update_id</code></td>
+<td>完整启动代次和唯一升级事务 ID。</td>
+</tr>
+<tr>
+<td><code>complete_generation</code></td>
+<td>必须为 <code>true</code>，表示包含一套完整 FIT + BOOT。</td>
+</tr>
+<tr>
+<td><code>minimum_boot_anchor_version</code></td>
+<td>所需最低固定 SPL 能力版本。</td>
+</tr>
+<tr>
+<td><code>minimum_security_version</code></td>
+<td>最低安全版本，用于限制降级和手动回退。</td>
+</tr>
+<tr>
+<td><code>images[]</code></td>
+<td>完整镜像清单，不得省略 <code>boot.scr</code>、必需 DTB 或
+overlay。</td>
+</tr>
+</tbody>
+</table>
+<p>每个 <code>images[]</code> 条目至少包含：</p>
+<ul>
+<li><code>name</code>：镜像名称；</li>
+<li><code>target</code>：抽象写入目标；</li>
+<li><code>file</code>：包内文件路径；</li>
+<li><code>size</code>：真实字节数，不能使用占位值 0；</li>
+<li><code>sha256</code>：镜像内容哈希；</li>
+<li>原始区域使用受控 <code>offset</code>，文件系统目标使用槽内相对
+<code>path</code>。</li>
+</ul>
+<h2 id="目标和完整性规则">3.3 目标和完整性规则</h2>
+<p>recovery 只接受以下目标：</p>
+<table>
+<thead>
+<tr>
+<th>目标</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>fit_slot</code></td>
+<td>当前确认槽的另一 FIT 槽。</td>
+</tr>
+<tr>
+<td><code>boot_slot</code></td>
+<td>当前确认槽的另一 BOOT 槽。</td>
+</tr>
+<tr>
+<td><code>spl_boot0</code></td>
+<td>仅在平台冗余启动能力明确验证后接受。</td>
+</tr>
+<tr>
+<td><code>recovery_fit</code>、<code>recovery_boot</code></td>
+<td>仅在 recovery 专门升级事务中接受。</td>
+</tr>
+</tbody>
+</table>
+<p>包不能指定任意 <code>/dev</code> 节点、绝对偏移或 rootfs，实际地址由
+recovery 根据本机布局和非活动槽计算。所有镜像必须属于同一
+<code>update_id</code> 和 generation，不得混用不兼容的
+SPL、ATF、U-Boot、内核组合，也不得包含可执行安装脚本。验签、哈希、尺寸、板型或目标检查失败时，必须在写盘前终止。</p>
+<h1 id="otadata-元数据">4. OTADATA 元数据</h1>
+<h2 id="记录格式">4.1 记录格式</h2>
+<p>关键升级状态不依赖单一 U-Boot 环境或 <code>saveenv</code>。OTADATA
+使用两个独立原始区域，每份完整记录包含：</p>
+<table>
+<thead>
+<tr>
+<th>分类</th>
+<th>字段</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>记录标识</td>
+<td>固定 magic、结构版本、记录长度、单调递增序号</td>
+</tr>
+<tr>
+<td>启动状态</td>
+<td><code>state</code>、<code>confirmed_slot</code>、<code>boot_slot</code>、<code>previous_slot</code></td>
+</tr>
+<tr>
+<td>尝试控制</td>
+<td><code>tries_remaining</code>、<code>recovery_tries</code></td>
+</tr>
+<tr>
+<td>升级事务</td>
+<td><code>update_id</code>、manifest SHA-256、当前 generation</td>
+</tr>
+<tr>
+<td>结果诊断</td>
+<td>最近升级结果、错误码</td>
+</tr>
+<tr>
+<td>完整性</td>
+<td>保留字段、CRC32</td>
+</tr>
+</tbody>
+</table>
+<p>关键字段语义：</p>
+<ul>
+<li><code>confirmed_slot</code>：最后确认可用槽，升级和测试期间不改变；</li>
+<li><code>boot_slot</code>：本次应尝试的槽；</li>
+<li><code>previous_slot</code>：失败或手动回退时使用的上一槽；</li>
+<li><code>tries_remaining</code>：新槽剩余完整启动次数；</li>
+<li><code>update_id</code>：防止旧系统或旧请求误确认新升级。</li>
+</ul>
+<p>CRC32 只检测意外损坏，不替代 OTA 包签名。OTADATA
+不保存明文密码或长期访问令牌，详细进度和日志放在 STAGING。</p>
+<h2 id="双副本选择和原子提交">4.2 双副本选择和原子提交</h2>
+<p>启动时读取两份记录：两份有效则选择序号较高者，一份有效则使用有效副本并修复冗余；两份均无效或遇到未知版本/状态时进入固定
+recovery。</p>
+<p>每次提交遵循：</p>
+<ol type="1">
+<li>读取两份记录，选择序号最高的有效记录作为当前状态。</li>
+<li>将带有更高序号的完整新记录写入另一份位置。</li>
+<li>flush 并重新读取验证。</li>
+<li>新记录有效后，才允许在下一次提交中覆盖更旧记录。</li>
+</ol>
+<p>因此提交中掉电后，至少保留旧记录或新记录之一。</p>
+<h2 id="状态和迁移">4.3 状态和迁移</h2>
+<p>只保留三个启动状态，下载和写盘进度由 recovery 的独立日志记录：</p>
+<table>
+<thead>
+<tr>
+<th>状态</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>IDLE</code></td>
+<td>启动最后确认槽，无测试启动。</td>
+</tr>
+<tr>
+<td><code>RECOVERY</code></td>
+<td>请求进入 recovery，正常确认槽尚未切换。</td>
+</tr>
+<tr>
+<td><code>TESTING</code></td>
+<td>新槽已完整写入并校验，正在试启动并等待 <code>mark-good</code>。</td>
+</tr>
+</tbody>
+</table>
+<table>
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr>
+<th>当前状态</th>
+<th>事件</th>
+<th>下一状态及动作</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>IDLE</code></td>
+<td>请求升级</td>
+<td><code>RECOVERY</code>，保持确认槽不变。</td>
+</tr>
+<tr>
+<td><code>RECOVERY</code></td>
+<td>下载、验证、写槽全部成功</td>
+<td><code>TESTING</code>，<code>boot_slot=target</code>。</td>
+</tr>
+<tr>
+<td><code>RECOVERY</code></td>
+<td>取消或无可用升级</td>
+<td><code>IDLE</code>，仍启动确认槽。</td>
+</tr>
+<tr>
+<td><code>RECOVERY</code></td>
+<td>recovery 启动次数耗尽</td>
+<td><code>IDLE</code>，回确认槽并记录错误。</td>
+</tr>
+<tr>
+<td><code>TESTING</code></td>
+<td>健康检查通过并 <code>mark-good</code></td>
+<td><code>IDLE</code>，新槽成为确认槽。</td>
+</tr>
+<tr>
+<td><code>TESTING</code></td>
+<td>尝试耗尽或健康检查失败</td>
+<td><code>IDLE</code>，回原确认槽。</td>
+</tr>
+<tr>
+<td><code>IDLE</code></td>
+<td>请求回退上一槽</td>
+<td><code>TESTING</code>，上一槽作为测试槽。</td>
+</tr>
+</tbody>
+</table>
+<p>手动回退也必须重新通过健康检查，不能直接视为确认成功。</p>
+<h1 id="异常处理流程">5. 异常处理流程</h1>
+<h2 id="自动回退">5.1 自动回退</h2>
+<p><code>TESTING</code> 下，每次完整复位由 SPL 预先消耗一次尝试机会。FIT
+无效、ATF/U-Boot 无法运行、DTB 错误、内核 panic、普通
+<code>uInitrd</code>
+错误、关键服务异常或看门狗复位，都使用同一回退机制。</p>
+<p>尝试次数耗尽后原子提交：</p>
+<figure class="highlight text"><table><tr><td class="code"><pre><span class="line">state          = IDLE</span><br><span class="line">confirmed_slot = 原正常槽</span><br><span class="line">boot_slot      = 原正常槽</span><br><span class="line">previous_slot  = 失败的新槽</span><br><span class="line">last_result    = BOOT_FAILED_ROLLBACK</span><br></pre></td></tr></table></figure>
+<p>FIT 和 BOOT 作为一套 generation 一起回退。<code>TESTING</code> 和
+recovery
+启动期间必须启用硬件看门狗，并由后续阶段接管或喂狗；否则系统永久卡死但不复位时，启动计数无法生效。系统已启动但持续未通过健康检查时，健康监控应主动重启，不能无限停留在
+<code>TESTING</code>。</p>
+<h2 id="故障处理表">5.2 故障处理表</h2>
+<table>
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr>
+<th>故障或异常</th>
+<th>处理及下次启动行为</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>签名、哈希、尺寸、板型或目标检查失败</td>
+<td>写盘前终止，保留确认槽，记录错误；可更换有效包重试或取消。</td>
+</tr>
+<tr>
+<td>网络中断或服务器重启</td>
+<td>不写槽，按服务器文件标识校验后续传或重下。</td>
+</tr>
+<tr>
+<td>请求升级元数据提交时掉电</td>
+<td>旧、新记录至少一份有效；继续正常启动或重新进入 recovery。</td>
+</tr>
+<tr>
+<td>下载时掉电</td>
+<td>正常槽未修改；recovery 校验临时文件后续传或重下。</td>
+</tr>
+<tr>
+<td>写非活动 BOOT/FIT 时掉电</td>
+<td>当前确认槽不受影响；清理或重写目标槽，不启动半成品。</td>
+</tr>
+<tr>
+<td><code>TESTING</code> 状态提交时掉电</td>
+<td>旧 <code>RECOVERY</code> 或新 <code>TESTING</code> 有效；继续
+recovery，或试启动已完整校验的新槽。</td>
+</tr>
+<tr>
+<td>新槽测试期间掉电或卡死复位</td>
+<td>消耗一次尝试；继续试启动，达到阈值后回旧槽。</td>
+</tr>
+<tr>
+<td><code>mark-good</code> 提交时掉电</td>
+<td>旧 <code>TESTING</code> 或新 <code>IDLE</code>
+有效；根据有效记录继续测试、确认或安全回退。</td>
+</tr>
+<tr>
+<td>一份 OTADATA 损坏</td>
+<td>使用另一有效副本并修复冗余。</td>
+</tr>
+<tr>
+<td>两份 OTADATA 均损坏或版本不兼容</td>
+<td>进入固定 recovery，不随机选择槽位。</td>
+</tr>
+<tr>
+<td>recovery 连续启动失败</td>
+<td>尝试耗尽后回最后确认槽并记录错误。</td>
+</tr>
+<tr>
+<td>唯一 recovery 已损坏</td>
+<td>软件无法保证恢复，需要 recovery 冗余或外部救援。</td>
+</tr>
+<tr>
+<td>固定 SPL 写坏且无 BROM 冗余</td>
+<td>recovery 无法自救，需要外部启动或烧录路径。</td>
+</tr>
+</tbody>
+</table>
+<p>任何异常路径都不得将半成品非活动槽视为有效升级候选，也不得通过写
+rootfs 修复升级状态。</p>
+<h1 id="接口和可观测性">6. 接口和可观测性</h1>
+<h2 id="命令接口">6.1 命令接口</h2>
+<p>以下为建议接口，不是当前工程已有命令：</p>
+<figure class="highlight text"><table><tr><td class="code"><pre><span class="line">ota-client request --url &lt;url&gt;</span><br><span class="line">ota-client status</span><br><span class="line">ota-client cancel</span><br><span class="line">ota-client mark-good --update-id &lt;id&gt;</span><br><span class="line">ota-client rollback</span><br><span class="line">ota-client recovery</span><br></pre></td></tr></table></figure>
+<table>
+<thead>
+<tr>
+<th>命令</th>
+<th>功能</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>request</code></td>
+<td>保存已授权升级请求并安排进入 recovery。</td>
+</tr>
+<tr>
+<td><code>status</code></td>
+<td>查询槽位、事务、状态、尝试次数和最近结果。</td>
+</tr>
+<tr>
+<td><code>cancel</code></td>
+<td>取消尚未提交测试启动的升级。</td>
+</tr>
+<tr>
+<td><code>mark-good</code></td>
+<td>健康检查通过后确认匹配的槽位和 <code>update_id</code>。</td>
+</tr>
+<tr>
+<td><code>rollback</code></td>
+<td>请求试启动完整且符合安全策略的上一槽。</td>
+</tr>
+<tr>
+<td><code>recovery</code></td>
+<td>请求下一次启动进入 recovery。</td>
+</tr>
+</tbody>
+</table>
+<p>U-Boot 和 recovery
+的串口维护接口至少提供：查看当前/上一槽及状态、查看尝试次数和最近错误、请求进入
+recovery、列出槽位
+generation/manifest/校验状态、请求回退完整槽。清除错误状态不能伪造
+<code>mark-good</code>。</p>
+<h2 id="状态和日志">6.2 状态和日志</h2>
+<p><code>ota-client status</code> 及 recovery 状态输出至少包含：</p>
+<ul>
+<li><code>update_id</code>、generation、manifest 哈希；</li>
+<li>当前确认槽、启动槽、上一槽和目标槽；</li>
+<li><code>state</code>、<code>tries_remaining</code>、<code>recovery_tries</code>；</li>
+<li>最近升级结果、错误码、自动或手动回退原因。</li>
+</ul>
+<p>每次升级以 <code>update_id</code> 串联记录：</p>
+<ul>
+<li>请求来源及脱敏下载地址；</li>
+<li>下载重试、断点位置和整包校验结果；</li>
+<li>每个镜像的尺寸、哈希、写入目标和写后校验结果；</li>
+<li>每次 OTADATA 状态迁移及记录序号；</li>
+<li>启动尝试、看门狗复位、健康检查和 <code>mark-good</code> 结果；</li>
+<li>取消、自动回退、手动回退及失败原因。</li>
+</ul>
+<p>recovery 日志先写 STAGING 并同步，进入正常系统后再归档。OTADATA
+只保存固定大小的最近结果，不保存详细日志或敏感凭据。</p>
+]]></content>
+      <categories>
+        <category>嵌入式</category>
+        <category>Orangepi3-LTS</category>
+      </categories>
+  </entry>
+  <entry>
+    <title>嵌入式-Orangepi3-LTS启动说明</title>
+    <url>//posts/41/d/r2tuyhzat79c.html</url>
+    <content><![CDATA[
+]]></content>
+      <categories>
+        <category>嵌入式</category>
+        <category>Orangepi3-LTS</category>
+      </categories>
+  </entry>
+  <entry>
     <title>学习计划-硬件GPGPU工程师学习计划</title>
     <url>//posts/6c/c/r1a41ggwvim8.html</url>
     <content><![CDATA[<h1 id="硬件-gpgpu-工程师学习计划">硬件 GPGPU 工程师学习计划</h1>
